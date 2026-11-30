@@ -1,6 +1,6 @@
 <#PSScriptInfo
 
-.VERSION 1.0.1
+.VERSION 1.1.0
 
 .GUID c81e25c3-42d9-4e88-9f73-c841292e44ee
 
@@ -15,6 +15,7 @@
 .RELEASENOTES
 [Version 1.0.0] - Initial release.
 [Version 1.0.1] - With -Force, the leftover message no longer says the uninstaller has already been removed.
+[Version 1.1.0] - Also removes the Webroot driver files, the WRSkyClient service key in every control set, and the Webroot entries in Windows Security Center.
 
 #>
 
@@ -25,8 +26,8 @@
 .DESCRIPTION
     Run interactively from an admin PowerShell on the device. If WRSA.exe is still present it
     runs the Webroot uninstaller first, which shows a confirmation prompt that must be answered
-    Yes. It then removes the Webroot services, registry keys, startup entries, folders and
-    uninstall entries, and lists anything it could not remove.
+    Yes. It then removes the Webroot services, registry keys, startup entries, folders, driver
+    files, Security Center entries and uninstall entries, and lists anything it could not remove.
 
     Options:
       -Force   Skip the uninstaller and go straight to manual cleanup.
@@ -53,26 +54,24 @@ $RegKeys = @(
     "HKLM:\SOFTWARE\WRData",
     "HKLM:\SOFTWARE\WRMIDData",
     "HKLM:\SOFTWARE\WRCore",
-    "HKLM:\SOFTWARE\webroot",
-    "HKLM:\SYSTEM\ControlSet001\services\WRSVC",
-    "HKLM:\SYSTEM\ControlSet001\services\WRkrn",
-    "HKLM:\SYSTEM\ControlSet001\services\WRBoot",
-    "HKLM:\SYSTEM\ControlSet001\services\WRCore",
-    "HKLM:\SYSTEM\ControlSet001\services\WRCoreService",
-    "HKLM:\SYSTEM\ControlSet001\services\wrUrlFlt",
-    "HKLM:\SYSTEM\ControlSet002\services\WRSVC",
-    "HKLM:\SYSTEM\ControlSet002\services\WRkrn",
-    "HKLM:\SYSTEM\ControlSet002\services\WRBoot",
-    "HKLM:\SYSTEM\ControlSet002\services\WRCore",
-    "HKLM:\SYSTEM\ControlSet002\services\WRCoreService",
-    "HKLM:\SYSTEM\ControlSet002\services\wrUrlFlt",
-    "HKLM:\SYSTEM\CurrentControlSet\services\WRSVC",
-    "HKLM:\SYSTEM\CurrentControlSet\services\WRkrn",
-    "HKLM:\SYSTEM\CurrentControlSet\services\WRBoot",
-    "HKLM:\SYSTEM\CurrentControlSet\services\WRCore",
-    "HKLM:\SYSTEM\CurrentControlSet\services\WRCoreService",
-    "HKLM:\SYSTEM\CurrentControlSet\services\wrUrlFlt"
+    "HKLM:\SOFTWARE\webroot"
 )
+
+# Webroot service and driver keys, in every control set
+$ServiceKeyNames = @("WRSVC", "WRkrn", "WRBoot", "WRCore", "WRCoreService", "WRSkyClient", "wrUrlFlt")
+$RegKeys += foreach ($ControlSet in "ControlSet001", "ControlSet002", "CurrentControlSet") {
+    foreach ($Name in $ServiceKeyNames) { "HKLM:\SYSTEM\$ControlSet\services\$Name" }
+}
+
+# Webroot driver files
+$DriverFiles = @(
+    "WRBoot.sys",
+    "WRCore.x64.sys",
+    "WRCore.sys",
+    "WRkrn.x64.sys",
+    "WRkrn.sys",
+    "wrUrlFlt.sys"
+) | ForEach-Object { "$Env:SystemRoot\System32\drivers\$_" }
 
 # Startup locations
 $RegStartupPaths = @(
@@ -161,6 +160,33 @@ foreach ($Folder in $Folders) {
     }
 }
 
+# Remove driver files - only once every Webroot service key is gone, so Windows never tries to load a boot driver whose file is missing.
+# A driver that is still loaded keeps running until the reboot, and is not loaded again because its key is gone
+$ServiceKeysLeft = @($RegKeys -like "HKLM:\SYSTEM\*" | Where-Object { Test-Path $_ })
+if ($ServiceKeysLeft) {
+    Write-Output "Keeping driver files until the Webroot service keys are removed"
+}
+else {
+    foreach ($DriverFile in $DriverFiles) {
+        if (Test-Path $DriverFile) {
+            Write-Output "Removing driver file: $DriverFile"
+            Remove-Item -Path $DriverFile -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+# Remove Webroot from Windows Security Center, otherwise Windows keeps showing it as the antivirus
+function Get-WebrootSecurityCenterEntry {
+    foreach ($Class in "AntiVirusProduct", "AntiSpywareProduct", "FirewallProduct") {
+        Get-CimInstance -Namespace root/SecurityCenter2 -ClassName $Class -ErrorAction SilentlyContinue |
+            Where-Object { $_.pathToSignedProductExe -like "*\Webroot\*" -or $_.displayName -like "*Webroot*" }
+    }
+}
+Get-WebrootSecurityCenterEntry | ForEach-Object {
+    Write-Output "Removing Security Center entry: $($_.displayName) $($_.instanceGuid)"
+    $_ | Remove-CimInstance -ErrorAction SilentlyContinue
+}
+
 # Remove any uninstall entries that mention Webroot
 $UninstallRootPaths = @(
     "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
@@ -178,8 +204,9 @@ foreach ($RootPath in $UninstallRootPaths) {
 }
 
 # Report anything still present
-$Leftovers = @($RegKeys + $Folders | Where-Object { Test-Path $_ })
+$Leftovers = @($RegKeys + $Folders + $DriverFiles | Where-Object { Test-Path $_ })
 $Leftovers += @(Get-Service -Name $Services -ErrorAction SilentlyContinue | ForEach-Object { "Service: $($_.Name)" })
+$Leftovers += @(Get-WebrootSecurityCenterEntry | ForEach-Object { "Security Center: $($_.displayName) $($_.instanceGuid)" })
 if ($Leftovers) {
     if ($UninstallerRan) {
         Write-Output "Still present - make sure the uninstall prompt was answered Yes and run the script again, or run it with -Force to skip the uninstaller:"

@@ -47,9 +47,11 @@
 -   Runs `WRSA.exe -uninstall` if WRSA.exe is present (skipped with `-Force`) and waits for you to answer the prompt
 -   Stops and deletes the `WRSVC`, `WRCoreService` and `WRSkyClient` services
 -   Kills any running `WRSA` process
--   Removes the Webroot registry keys under `HKLM\SOFTWARE` and the `WRSVC`, `WRkrn`, `WRBoot`, `WRCore`, `WRCoreService` and `wrUrlFlt` service and driver keys under `HKLM\SYSTEM`
+-   Removes the Webroot registry keys under `HKLM\SOFTWARE` and the `WRSVC`, `WRkrn`, `WRBoot`, `WRCore`, `WRCoreService`, `WRSkyClient` and `wrUrlFlt` service and driver keys under `HKLM\SYSTEM`
 -   Removes the `WRSVC` startup entry
 -   Removes the Webroot folders under Program Files, ProgramData and the Start Menu
+-   Removes the Webroot driver files (`WRBoot.sys`, `WRCore.x64.sys`, `WRkrn.x64.sys` and their variants) from `System32\drivers`, once all the service keys above are gone
+-   Removes the Webroot and OpenText entries from Windows Security Center, so Windows stops listing Webroot as the antivirus
 -   Removes any uninstall entry whose name mentions Webroot
 
 ## Setup
@@ -123,6 +125,8 @@ The leftover items are listed below the `Still present` line.
 ## Troubleshooting
 
 -   `Service: WRSkyClient` (or another service) still listed after `sc.exe delete failed (5)`: the script has deleted the service registry key, but Windows keeps the service listed until the next reboot. Reboot and run the script once more.
+-   `Security Center: ...` still listed: Webroot is still running and registered itself again. Reboot and run the script once more.
+-   Microsoft Defender still off after Webroot is gone: reboot. Defender turns itself back on once no other antivirus is registered.
 -   Still present after a reboot: boot into Safe Mode, so the Webroot drivers do not load, and run the script again.
 
 ## Notes
