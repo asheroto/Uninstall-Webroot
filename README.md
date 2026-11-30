@@ -8,7 +8,7 @@
 
 # Uninstall Webroot from PowerShell
 
-**Removes Webroot SecureAnywhere (now OpenText Endpoint Protection). Runs the Webroot uninstaller first, then cleans up the services, registry keys, folders and uninstall entries it leaves behind. Still works when the uninstaller is broken or already gone.**
+**Removes Webroot SecureAnywhere (now OpenText Endpoint Protection). Runs the Webroot uninstaller first, then cleans up the services, registry keys, driver files, folders, Security Center entries and uninstall entries it leaves behind. Still works when the uninstaller is broken or already gone.**
 
 ## Table of Contents
 
